@@ -1,0 +1,261 @@
+@file:OptIn(ExperimentalUuidApi::class)
+
+package de.ktdevelopment.musetobeat
+
+import com.fleeksoft.ksoup.Ksoup
+import com.fleeksoft.ksoup.nodes.Document
+import com.fleeksoft.ksoup.nodes.Element
+import com.fleeksoft.ksoup.parser.Parser
+import de.ktdevelopment.musetobeat.beatcoach.BPM
+import de.ktdevelopment.musetobeat.beatcoach.SerializablePart
+import de.ktdevelopment.musetobeat.beatcoach.SerializableSong
+import okio.FileSystem
+import okio.Path.Companion.toPath
+import okio.buffer
+import okio.openZip
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+
+object MusescorePartImporter {
+    fun parseMusescoreXMl(filePath: String): SerializableSong {
+        val museXMLFile = filePath.toPath().name.replace("mscz", "mscx")
+        val xmlContent = filePath.readFileFromZip(museXMLFile)
+        val doc: Document = Ksoup.parse(xmlContent, parser = Parser.xmlParser())
+
+        val staff: Element? = doc.getElementsByTag("Staff")
+            .find { element ->
+                element
+                    .attributes()
+                    .any { attribute ->
+                        attribute.value == "1"
+                    }
+            }
+
+        val measures = staff?.getElementsByTag("Measure")?.toList()?.mapIndexed { index, measure ->
+            val rehearsalMark = measure
+                .getElementsByTag("RehearsalMark")
+                .firstOrNull()
+                ?.getElementsByTag("text")
+                ?.firstOrNull()
+                ?.text()
+                ?.trim()
+            val timeSignature = measure
+                .getElementsByTag("TimeSig")
+                .firstOrNull()
+                ?.getElementsByTag("sigD")
+                ?.firstOrNull()
+                ?.text()
+                ?.trim()
+            val tempoMark = measure
+                .getElementsByTag("Tempo")
+                .firstOrNull()
+                ?.getElementsByTag("text")
+                ?.firstOrNull()
+                ?.text()
+                ?.extractTempoMark()
+            val tempoChange = measure.extractTempoChangeOrNull()
+            Measure(
+                number = index + 1,
+                rehearsalMark = rehearsalMark,
+                timeSignature = timeSignature?.toInt(),
+                tempoMarker = tempoMark?.toInt(),
+                tempoChangeType = tempoChange
+            )
+        } ?: emptyList()
+
+        val groups: List<RehearsalSection> = measures.groupMeasuresByRehearsalAndTempo()
+
+        return groups.extractSong(museXMLFile.replace(".mscx", ""))
+    }
+}
+
+private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
+    val songId = Uuid.random()
+    var timeSignature: Int? = null
+    var tempo: Int? = null
+    return SerializableSong(id = songId, name = name, parts = mapIndexed { index, section ->
+        val measures = section.tempoGroups.flatMap { it.measures }
+        tempo = measures.firstNotNullOfOrNull { it.tempoMarker } ?: tempo
+        timeSignature = measures.firstNotNullOfOrNull { it.timeSignature } ?: timeSignature
+
+        checkNotNull(tempo)
+        checkNotNull(timeSignature)
+
+        if (section.tempoGroups.any { it.tempoChangeType != null }) {
+            section.tempoGroups.map { group ->
+                val measureCount = group.measures.size
+                val tempoChange = group.tempoChangeType
+                if (tempoChange != null) {
+                    when (tempoChange) {
+                        is TempoChangeType.Accelerando ->
+                            SerializablePart.Accelerando(
+                                name = section.rehearsalMark + "-Accelerando",
+                                numberOfCounts = timeSignature!! * measureCount,
+                                songId = songId,
+                                startBpm = BPM(tempo!!),
+                                endBpm = BPM(this[index + 1].extractTempo()),
+                            )
+
+                        is TempoChangeType.Ritardando ->
+                            SerializablePart.Ritardando(
+                                name = section.rehearsalMark + "-Ritardando",
+                                numberOfCounts = timeSignature!! * measureCount,
+                                songId = songId,
+                                startBpm = BPM(tempo!!),
+                                endBpm = BPM(this[index + 1].extractTempo()),
+                            )
+                    }
+                } else {
+                    SerializablePart.Phrase(
+                        name = section.rehearsalMark,
+                        numberOfCounts = timeSignature!! * measureCount,
+                        songId = songId,
+                        bpm = BPM(tempo!!)
+                    )
+                }
+            }
+        } else {
+            val measureCount = section.tempoGroups.flatMap { it.measures }.size
+            listOf<SerializablePart>(
+                SerializablePart.Phrase(
+                    name = section.rehearsalMark,
+                    numberOfCounts = timeSignature * measureCount,
+                    songId = songId,
+                    bpm = BPM(tempo)
+                )
+            )
+        }
+    }.flatten())
+
+}
+
+private fun RehearsalSection.extractTempo(): Int {
+    return tempoGroups.flatMap { it.measures }.firstNotNullOf { it.tempoMarker }
+}
+
+private fun String?.extractTempoMark(): String? {
+    if (this == null) return null
+    val regex = Regex("=\\s*(\\d+)")  // same pattern as before
+
+    val match = regex.find(this)
+    return if (match != null) {
+        match.groupValues[1]
+    } else {
+        null
+    }
+}
+
+private fun Element?.extractTempoChangeOrNull(): TempoChangeType? {
+    if (this == null) return null
+
+    val tempoChange = getElementsByTag("Spanner")
+        .find { element ->
+            element
+                .attributes()
+                .any { attribute ->
+                    attribute.value == "GradualTempoChange"
+                }
+        }
+    if (tempoChange != null) {
+        val type = tempoChange.getElementsByTag("tempoChangeType").firstOrNull()?.text()
+        val measures = tempoChange.getElementsByTag("measures").firstOrNull()?.text()
+        if (type != null && measures != null) {
+            return when (type) {
+                "ritardando" -> TempoChangeType.Ritardando(measures.toInt())
+                "accelerando" -> TempoChangeType.Accelerando(measures.toInt())
+                else -> throw IllegalArgumentException("Invalid tempoChange type $type")
+            }
+        }
+    }
+
+    return null
+}
+
+private data class Measure(
+    val number: Int,
+    val rehearsalMark: String? = null,
+    val timeSignature: Int? = null,
+    val tempoMarker: Int? = null,
+    val tempoChangeType: TempoChangeType? = null,
+)
+
+private sealed interface TempoChangeType {
+    val numberOfCounts: Int
+
+    data class Ritardando(override val numberOfCounts: Int) : TempoChangeType
+    data class Accelerando(override val numberOfCounts: Int) : TempoChangeType
+}
+
+private fun String.readFileFromZip(fileName: String): String {
+    val zipPath = toPath()
+
+    return FileSystem.SYSTEM.openZip(zipPath).use { zipFile ->
+        val files = zipFile.listRecursively("/".toPath())
+        val path = files
+            .first { it.name == fileName && zipFile.metadata(it).isRegularFile }
+        zipFile.source(path).buffer().use { source ->
+            source.readUtf8()
+        }
+    }
+}
+
+private data class TempoGroup(
+    val tempoChangeType: TempoChangeType?,
+    val measures: List<Measure>
+)
+
+private data class RehearsalSection(
+    val rehearsalMark: String,
+    val tempoGroups: List<TempoGroup>
+)
+
+private fun List<Measure>.groupMeasuresByRehearsalAndTempo(): List<RehearsalSection> {
+    val sections = mutableListOf<RehearsalSection>()
+    var currentMark: String? = null
+    var currentMeasures = mutableListOf<Measure>()
+
+    for (measure in this) {
+        if (measure.rehearsalMark != null) {
+            // Save previous section
+            if (currentMark != null) {
+                sections.add(RehearsalSection(currentMark, subgroupByTempoChange(currentMeasures)))
+                currentMeasures = mutableListOf()
+            }
+            currentMark = measure.rehearsalMark
+        }
+        if (currentMark != null) {
+            currentMeasures.add(measure)
+        }
+    }
+
+    // Add last one
+    if (currentMark != null) {
+        sections.add(RehearsalSection(currentMark, subgroupByTempoChange(currentMeasures)))
+    }
+
+    return sections
+}
+
+private fun subgroupByTempoChange(measures: List<Measure>): List<TempoGroup> {
+    val groups = mutableListOf<TempoGroup>()
+    var i = 0
+
+    while (i < measures.size) {
+        val currentMeasure = measures[i]
+        val tempoChange = currentMeasure.tempoChangeType
+
+        if (tempoChange != null) {
+            // Tempo change applies to this measure + next (numberOfCounts - 1)
+            val endIndex = (i + tempoChange.numberOfCounts).coerceAtMost(measures.size)
+            val subgroup = measures.subList(i, endIndex)
+            groups.add(TempoGroup(tempoChange, subgroup))
+            i = endIndex // move past this group
+        } else {
+            // Normal measure (no tempo change)
+            groups.add(TempoGroup(null, listOf(currentMeasure)))
+            i++
+        }
+    }
+
+    return groups
+}
