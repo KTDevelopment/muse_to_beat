@@ -6,7 +6,7 @@ import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Document
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.parser.Parser
-import de.ktdevelopment.musetobeat.beatcoach.BPM
+import de.ktdevelopment.musetobeat.beatcoach.SerializableBPM
 import de.ktdevelopment.musetobeat.beatcoach.SerializablePart
 import de.ktdevelopment.musetobeat.beatcoach.SerializableSong
 import okio.FileSystem
@@ -14,7 +14,6 @@ import okio.Path.Companion.toPath
 import okio.buffer
 import okio.openZip
 import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 object MusescorePartImporter {
     fun parseMusescoreXMl(filePath: String): SerializableSong {
@@ -70,10 +69,9 @@ object MusescorePartImporter {
 }
 
 private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
-    val songId = Uuid.random()
     var timeSignature: Int? = null
     var tempo: Int? = null
-    return SerializableSong(id = songId, name = name, parts = mapIndexed { index, section ->
+    return SerializableSong(name = name, audioFileExtension = null, parts = mapIndexed { index, section ->
         val measures = section.tempoGroups.flatMap { it.measures }
         tempo = measures.firstNotNullOfOrNull { it.tempoMarker } ?: tempo
         timeSignature = measures.firstNotNullOfOrNull { it.timeSignature } ?: timeSignature
@@ -91,26 +89,23 @@ private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
                             SerializablePart.Accelerando(
                                 name = section.rehearsalMark + "-Accelerando",
                                 numberOfCounts = timeSignature!! * measureCount,
-                                songId = songId,
-                                startBpm = BPM(tempo!!),
-                                endBpm = BPM(this[index + 1].extractTempo()),
+                                startSerializableBpm = SerializableBPM(tempo!!),
+                                endSerializableBpm = SerializableBPM(this[index + 1].extractTempo()),
                             )
 
                         is TempoChangeType.Ritardando ->
                             SerializablePart.Ritardando(
                                 name = section.rehearsalMark + "-Ritardando",
                                 numberOfCounts = timeSignature!! * measureCount,
-                                songId = songId,
-                                startBpm = BPM(tempo!!),
-                                endBpm = BPM(this[index + 1].extractTempo()),
+                                startSerializableBpm = SerializableBPM(tempo!!),
+                                endSerializableBpm = SerializableBPM(this[index + 1].extractTempo()),
                             )
                     }
                 } else {
                     SerializablePart.Phrase(
                         name = section.rehearsalMark,
                         numberOfCounts = timeSignature!! * measureCount,
-                        songId = songId,
-                        bpm = BPM(tempo!!)
+                        serializableBpm = SerializableBPM(tempo!!)
                     )
                 }
             }
@@ -120,8 +115,7 @@ private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
                 SerializablePart.Phrase(
                     name = section.rehearsalMark,
                     numberOfCounts = timeSignature * measureCount,
-                    songId = songId,
-                    bpm = BPM(tempo)
+                    serializableBpm = SerializableBPM(tempo)
                 )
             )
         }
