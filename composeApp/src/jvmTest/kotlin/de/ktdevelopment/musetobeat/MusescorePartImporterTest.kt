@@ -1,12 +1,16 @@
 package de.ktdevelopment.musetobeat
 
 import de.ktdevelopment.musetobeat.beatcoach.SerializableBPM
-import de.ktdevelopment.musetobeat.beatcoach.SerializablePart
+import de.ktdevelopment.musetobeat.beatcoach.SerializablePartV2
 import de.ktdevelopment.musetobeat.beatcoach.SerializableSong
+import de.ktdevelopment.musetobeat.beatcoach.SerializableTimeSignature
 import kotlin.test.Test
 
 private val Int.bpm: SerializableBPM
     get() = SerializableBPM(this)
+
+private fun timeSignature(numberOfBars: Int): SerializableTimeSignature =
+    SerializableTimeSignature(beatsPerBar = 4, beatUnit = 4, numberOfBars = numberOfBars)
 
 class MusescorePartImporterTest {
 
@@ -16,45 +20,45 @@ class MusescorePartImporterTest {
             name = "Konflikt",
             audioFileExtension = null,
             parts = listOf(
-                SerializablePart.Phrase(
+                SerializablePartV2.Phrase(
                     name = "A",
-                    numberOfCounts = 40,
+                    timeSignature = timeSignature(10),
                     serializableBpm = 180.bpm
                 ),
-                SerializablePart.Phrase(
+                SerializablePartV2.Phrase(
                     name = "B",
-                    numberOfCounts = 32,
+                    timeSignature = timeSignature(8),
                     serializableBpm = 180.bpm
                 ),
-                SerializablePart.Phrase(
+                SerializablePartV2.Phrase(
                     name = "C",
-                    numberOfCounts = 32,
+                    timeSignature = timeSignature(8),
                     serializableBpm = 180.bpm
                 ),
-                SerializablePart.Phrase(
+                SerializablePartV2.Phrase(
                     name = "D",
-                    numberOfCounts = 32,
+                    timeSignature = timeSignature(8),
                     serializableBpm = 180.bpm
                 ),
-                SerializablePart.Phrase(
+                SerializablePartV2.Phrase(
                     name = "E",
-                    numberOfCounts = 76,
+                    timeSignature = timeSignature(19),
                     serializableBpm = 180.bpm
                 ),
-                SerializablePart.Phrase(
+                SerializablePartV2.Phrase(
                     name = "F",
-                    numberOfCounts = 32,
+                    timeSignature = timeSignature(8),
                     serializableBpm = 180.bpm
                 ),
-                SerializablePart.Ritardando(
+                SerializablePartV2.Ritardando(
                     name = "F-Ritardando",
-                    numberOfCounts = 8,
+                    timeSignature = timeSignature(2),
                     startSerializableBpm = 180.bpm,
                     endSerializableBpm = 164.bpm
                 ),
-                SerializablePart.Phrase(
+                SerializablePartV2.Phrase(
                     name = "F-Rest",
-                    numberOfCounts = 4,
+                    timeSignature = timeSignature(1),
                     serializableBpm = 164.bpm
                 ),
             ),
@@ -66,6 +70,74 @@ class MusescorePartImporterTest {
 
         assert(song.name == expected.name)
         assert(song.parts.size == expected.parts.size)
+        expected.parts.forEachIndexed { index, expectedPart ->
+            val actualPart = song.parts[index]
+            assert(actualPart == expectedPart) {
+                "Part at index $index differs"
+            }
+        }
+    }
+
+    @Test
+    fun `parse Entscheidung correctly`() {
+        val expected = SerializableSong(
+            name = "Entscheidung",
+            audioFileExtension = null,
+            parts = listOf(
+                SerializablePartV2.Phrase(
+                    name = "A",
+                    timeSignature = SerializableTimeSignature(beatsPerBar = 7, beatUnit = 4, numberOfBars = 8),
+                    serializableBpm = 164.bpm
+                ),
+                SerializablePartV2.Phrase(
+                    name = "B",
+                    timeSignature = SerializableTimeSignature(beatsPerBar = 7, beatUnit = 4, numberOfBars = 4),
+                    serializableBpm = 164.bpm
+                ),
+                SerializablePartV2.Phrase(
+                    name = "C",
+                    timeSignature = SerializableTimeSignature(beatsPerBar = 7, beatUnit = 4, numberOfBars = 4),
+                    serializableBpm = 164.bpm
+                ),
+                SerializablePartV2.Phrase(
+                    name = "D",
+                    timeSignature = SerializableTimeSignature(beatsPerBar = 7, beatUnit = 4, numberOfBars = 9),
+                    serializableBpm = 164.bpm
+                ),
+                SerializablePartV2.Phrase(
+                    name = "E",
+                    timeSignature = SerializableTimeSignature(beatsPerBar = 7, beatUnit = 4, numberOfBars = 8),
+                    serializableBpm = 164.bpm
+                ),
+                SerializablePartV2.Phrase(
+                    name = "F",
+                    timeSignature = SerializableTimeSignature(beatsPerBar = 7, beatUnit = 4, numberOfBars = 7),
+                    serializableBpm = 164.bpm
+                ),
+                SerializablePartV2.Phrase(
+                    name = "G",
+                    timeSignature = SerializableTimeSignature(beatsPerBar = 4, beatUnit = 4, numberOfBars = 4),
+                    serializableBpm = 164.bpm
+                ),
+                SerializablePartV2.Phrase(
+                    name = "H1",
+                    timeSignature = SerializableTimeSignature(beatsPerBar = 7, beatUnit = 4, numberOfBars = 12),
+                    serializableBpm = 164.bpm
+                ),
+                SerializablePartV2.Phrase(
+                    name = "H2",
+                    timeSignature = SerializableTimeSignature(beatsPerBar = 4, beatUnit = 4, numberOfBars = 13),
+                    serializableBpm = 164.bpm
+                ),
+            ),
+        )
+
+        val song = MusescorePartImporter.parseMusescoreXMl(
+            "/Users/kevin/IdeaProjects/muse_to_beat/composeApp/src/jvmTest/resources/muse_inputs/Entscheidung.mscz"
+        )
+
+        assert(song.name == expected.name)
+//        assert(song.parts.size == expected.parts.size)
         expected.parts.forEachIndexed { index, expectedPart ->
             val actualPart = song.parts[index]
             assert(actualPart == expectedPart) {

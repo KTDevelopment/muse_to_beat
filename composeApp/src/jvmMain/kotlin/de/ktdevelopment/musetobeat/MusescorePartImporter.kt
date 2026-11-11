@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalUuidApi::class)
-
 package de.ktdevelopment.musetobeat
 
 import com.fleeksoft.ksoup.Ksoup
@@ -7,13 +5,13 @@ import com.fleeksoft.ksoup.nodes.Document
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.parser.Parser
 import de.ktdevelopment.musetobeat.beatcoach.SerializableBPM
-import de.ktdevelopment.musetobeat.beatcoach.SerializablePart
+import de.ktdevelopment.musetobeat.beatcoach.SerializablePartV2
 import de.ktdevelopment.musetobeat.beatcoach.SerializableSong
+import de.ktdevelopment.musetobeat.beatcoach.SerializableTimeSignature
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import okio.buffer
 import okio.openZip
-import kotlin.uuid.ExperimentalUuidApi
 
 object MusescorePartImporter {
     fun parseMusescoreXMl(filePath: String): SerializableSong {
@@ -41,10 +39,11 @@ object MusescorePartImporter {
             val timeSignature = measure
                 .getElementsByTag("TimeSig")
                 .firstOrNull()
-                ?.getElementsByTag("sigD")
-                ?.firstOrNull()
-                ?.text()
-                ?.trim()
+                ?.let { timeSig ->
+                    val beatsPerBar = timeSig.getElementsByTag("sigN").firstOrNull()?.text()?.trim()?.toIntOrNull()
+                    val beatUnit = timeSig.getElementsByTag("sigD").firstOrNull()?.text()?.trim()?.toIntOrNull()
+                    if (beatsPerBar != null && beatUnit != null) TimeSignature(beatsPerBar, beatUnit) else null
+                }
             val tempoMark = measure
                 .getElementsByTag("Tempo")
                 .firstOrNull()
@@ -56,7 +55,7 @@ object MusescorePartImporter {
             Measure(
                 number = index + 1,
                 rehearsalMark = rehearsalMark,
-                timeSignature = timeSignature?.toInt(),
+                timeSignature = timeSignature,
                 tempoMarker = tempoMark?.toInt(),
                 tempoChangeType = tempoChange
             )
@@ -69,7 +68,7 @@ object MusescorePartImporter {
 }
 
 private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
-    var timeSignature: Int? = null
+    var timeSignature: TimeSignature? = null
     var tempo: Int? = null
     return SerializableSong(name = name, audioFileExtension = null, parts = mapIndexed { index, section ->
         val measures = section.tempoGroups.flatMap { it.measures }
@@ -88,9 +87,9 @@ private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
                     val sectionForTempoExtraction = if (index + 1 < this.size) this[index + 1] else this[index]
                     when (tempoChange) {
                         is TempoChangeType.Accelerando ->{
-                            val part = SerializablePart.Accelerando(
+                            val part = SerializablePartV2.Accelerando(
                                 name = "$name-Accelerando",
-                                numberOfCounts = timeSignature!! * measureCount,
+                                timeSignature = timeSignature!!.withNumberOfBars(measureCount),
                                 startSerializableBpm = SerializableBPM(tempo!!),
                                 endSerializableBpm = SerializableBPM(sectionForTempoExtraction.extractTempo()),
                             )
@@ -100,9 +99,9 @@ private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
                         }
 
                         is TempoChangeType.Ritardando -> {
-                            val part = SerializablePart.Ritardando(
+                            val part = SerializablePartV2.Ritardando(
                                 name = "$name-Ritardando",
-                                numberOfCounts = timeSignature!! * measureCount,
+                                timeSignature = timeSignature!!.withNumberOfBars(measureCount),
                                 startSerializableBpm = SerializableBPM(tempo!!),
                                 endSerializableBpm = SerializableBPM(sectionForTempoExtraction.extractTempo()),
                             )
@@ -112,19 +111,19 @@ private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
                         }
                     }
                 } else {
-                    SerializablePart.Phrase(
+                    SerializablePartV2.Phrase(
                         name = name,
-                        numberOfCounts = timeSignature!! * measureCount,
+                        timeSignature = timeSignature!!.withNumberOfBars(measureCount),
                         serializableBpm = SerializableBPM(tempo!!)
                     )
                 }
             }.combineAllWithoutTempoChange()
         } else {
             val measureCount = section.tempoGroups.flatMap { it.measures }.size
-            listOf<SerializablePart>(
-                SerializablePart.Phrase(
+            listOf<SerializablePartV2>(
+                SerializablePartV2.Phrase(
                     name = name,
-                    numberOfCounts = timeSignature * measureCount,
+                    timeSignature = timeSignature.withNumberOfBars(measureCount),
                     serializableBpm = SerializableBPM(tempo)
                 )
             )
@@ -133,17 +132,26 @@ private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
 
 }
 
-private fun List<SerializablePart>.combineAllWithoutTempoChange(): List<SerializablePart> {
+private fun TimeSignature.withNumberOfBars(numberOfBars: Int): SerializableTimeSignature =
+    SerializableTimeSignature(
+        beatsPerBar = beatsPerBar,
+        beatUnit = beatUnit,
+        numberOfBars = numberOfBars,
+    )
+
+private fun List<SerializablePartV2>.combineAllWithoutTempoChange(): List<SerializablePartV2> {
     if (isEmpty()) return this
 
-    val result = mutableListOf<SerializablePart>()
+    val result = mutableListOf<SerializablePartV2>()
 
     for (part in this) {
         val lastPart = result.lastOrNull()
 
-        if (part is SerializablePart.Phrase && lastPart is SerializablePart.Phrase && part.name == lastPart.name) {
+        if (part is SerializablePartV2.Phrase && lastPart is SerializablePartV2.Phrase && part.name == lastPart.name) {
             val combinedPhrase = lastPart.copy(
-                numberOfCounts = lastPart.numberOfCounts + part.numberOfCounts
+                timeSignature = lastPart.timeSignature.copy(
+                    numberOfBars = lastPart.timeSignature.numberOfBars + part.timeSignature.numberOfBars
+                )
             )
             result[result.size - 1] = combinedPhrase
         } else {
@@ -196,10 +204,15 @@ private fun Element?.extractTempoChangeOrNull(): TempoChangeType? {
     return null
 }
 
+private data class TimeSignature(
+    val beatsPerBar: Int,
+    val beatUnit: Int,
+)
+
 private data class Measure(
     val number: Int,
     val rehearsalMark: String? = null,
-    val timeSignature: Int? = null,
+    val timeSignature: TimeSignature? = null,
     val tempoMarker: Int? = null,
     val tempoChangeType: TempoChangeType? = null,
 )
