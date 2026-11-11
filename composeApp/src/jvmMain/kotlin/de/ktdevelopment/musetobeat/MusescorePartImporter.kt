@@ -73,7 +73,8 @@ private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
     var tempo: Int? = null
     return SerializableSong(name = name, audioFileExtension = null, parts = mapIndexed { index, section ->
         val measures = section.tempoGroups.flatMap { it.measures }
-        tempo = measures.firstNotNullOfOrNull { it.tempoMarker } ?: tempo
+        var name = section.rehearsalMark
+        tempo = measures.first().tempoMarker ?: tempo
         timeSignature = measures.firstNotNullOfOrNull { it.timeSignature } ?: timeSignature
 
         checkNotNull(tempo)
@@ -84,36 +85,45 @@ private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
                 val measureCount = group.measures.size
                 val tempoChange = group.tempoChangeType
                 if (tempoChange != null) {
+                    val sectionForTempoExtraction = if (index + 1 < this.size) this[index + 1] else this[index]
                     when (tempoChange) {
-                        is TempoChangeType.Accelerando ->
-                            SerializablePart.Accelerando(
-                                name = section.rehearsalMark + "-Accelerando",
+                        is TempoChangeType.Accelerando ->{
+                            val part = SerializablePart.Accelerando(
+                                name = "$name-Accelerando",
                                 numberOfCounts = timeSignature!! * measureCount,
                                 startSerializableBpm = SerializableBPM(tempo!!),
-                                endSerializableBpm = SerializableBPM(this[index + 1].extractTempo()),
+                                endSerializableBpm = SerializableBPM(sectionForTempoExtraction.extractTempo()),
                             )
+                            tempo = sectionForTempoExtraction.extractTempo()
+                            name = "$name-Rest"
+                            part
+                        }
 
-                        is TempoChangeType.Ritardando ->
-                            SerializablePart.Ritardando(
-                                name = section.rehearsalMark + "-Ritardando",
+                        is TempoChangeType.Ritardando -> {
+                            val part = SerializablePart.Ritardando(
+                                name = "$name-Ritardando",
                                 numberOfCounts = timeSignature!! * measureCount,
                                 startSerializableBpm = SerializableBPM(tempo!!),
-                                endSerializableBpm = SerializableBPM(this[index + 1].extractTempo()),
+                                endSerializableBpm = SerializableBPM(sectionForTempoExtraction.extractTempo()),
                             )
+                            tempo = sectionForTempoExtraction.extractTempo()
+                            name = "$name-Rest"
+                            part
+                        }
                     }
                 } else {
                     SerializablePart.Phrase(
-                        name = section.rehearsalMark,
+                        name = name,
                         numberOfCounts = timeSignature!! * measureCount,
                         serializableBpm = SerializableBPM(tempo!!)
                     )
                 }
-            }
+            }.combineAllWithoutTempoChange()
         } else {
             val measureCount = section.tempoGroups.flatMap { it.measures }.size
             listOf<SerializablePart>(
                 SerializablePart.Phrase(
-                    name = section.rehearsalMark,
+                    name = name,
                     numberOfCounts = timeSignature * measureCount,
                     serializableBpm = SerializableBPM(tempo)
                 )
@@ -121,6 +131,27 @@ private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
         }
     }.flatten())
 
+}
+
+private fun List<SerializablePart>.combineAllWithoutTempoChange(): List<SerializablePart> {
+    if (isEmpty()) return this
+
+    val result = mutableListOf<SerializablePart>()
+
+    for (part in this) {
+        val lastPart = result.lastOrNull()
+
+        if (part is SerializablePart.Phrase && lastPart is SerializablePart.Phrase && part.name == lastPart.name) {
+            val combinedPhrase = lastPart.copy(
+                numberOfCounts = lastPart.numberOfCounts + part.numberOfCounts
+            )
+            result[result.size - 1] = combinedPhrase
+        } else {
+            result.add(part)
+        }
+    }
+
+    return result
 }
 
 private fun RehearsalSection.extractTempo(): Int {
