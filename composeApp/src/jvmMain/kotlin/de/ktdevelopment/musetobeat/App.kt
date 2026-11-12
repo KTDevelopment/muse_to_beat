@@ -47,9 +47,21 @@ fun App() {
                 mode = FileKitMode.Single,
             ) { file ->
                 if (file == null) return@rememberFilePickerLauncher
-                val song = MusescorePartImporter.parseMusescoreXMl(file.toKotlinxIoPath().toString())
-                fileDestination = file.toKotlinxIoPath().parent!! / "${song.name}.$BEAT_COACH_ARCHIVE_FILE_EXTENSION"
+                val museFilePath = file.toKotlinxIoPath()
+                val parentPath = museFilePath.parent
+                val song = MusescorePartImporter.parseMusescoreXMl(museFilePath.toString())
+                checkNotNull(parentPath) {
+                    "MuseScore file must be in a folder"
+                }
+                fileDestination = parentPath / "${song.name}.$BEAT_COACH_ARCHIVE_FILE_EXTENSION"
                 serializableSongHolder = song
+
+                val exportFolder = PlatformFile(parentPath).findChildFolder("EXPORT")
+                val audioFolder = exportFolder?.findChildFolder("_Audios")
+                    ?: exportFolder?.findChildFolder("_Audio")
+
+                documentFolderFiles = exportFolder?.listFilesInFolder().orEmpty()
+                audioFolderFiles = audioFolder?.listFilesInFolder().orEmpty()
             }
 
             val audioFolderLauncher = rememberDirectoryPickerLauncher(
@@ -142,7 +154,10 @@ fun App() {
                     }
                     if (audioFolderFiles.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text(text = "${audioFolderFiles.size} Audio Datei(en) ausgewählt")
+                        Text(
+                            text = "${audioFolderFiles.size} Audio Datei(en) ausgewählt",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
                         audioFolderFiles.forEach { file ->
                             Text(
@@ -164,7 +179,10 @@ fun App() {
                     }
                     if (documentFolderFiles.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text(text = "${documentFolderFiles.size} Dokument(e) ausgewählt")
+                        Text(
+                            text = "${documentFolderFiles.size} Dokument(e) ausgewählt",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
                         Spacer(modifier = Modifier.height(8.dp))
                         documentFolderFiles.forEach { file ->
                             Text(
@@ -216,6 +234,11 @@ private fun PlatformFile.listFilesInFolder(): List<PlatformFile> =
     list()
         .filter { file -> file.isRegularFile() && !file.name.startsWith(".") }
         .sortedBy { file -> file.name.lowercase() }
+
+private fun PlatformFile.findChildFolder(name: String): PlatformFile? =
+    list().firstOrNull { file ->
+        file.isDirectory() && file.name.equals(name, ignoreCase = true)
+    }
 
 private fun createAudioTrack(file: PlatformFile): SerializableAudioTrack =
     SerializableAudioTrack(
