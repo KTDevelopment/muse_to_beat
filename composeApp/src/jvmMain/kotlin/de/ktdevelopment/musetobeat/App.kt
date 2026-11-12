@@ -95,13 +95,19 @@ fun App() {
                             val audioTracks = audioFolderFiles.map { file ->
                                 createAudioTrack(file) to file
                             }
+                            val notenFolder = SerializableDocumentFolder(
+                                id = UUID.randomUUID().toString(),
+                                name = "Noten",
+                                sortOrder = 0,
+                            )
                             val documents = documentFolderFiles.mapIndexed { index, file ->
-                                createDocument(file, index) to file
+                                createDocument(file, index, notenFolder.id) to file
                             }
                             val songToSave = song.copy(
                                 audioFileExtension = audioFolderFiles.firstOrNull()?.extension
                                     ?: song.audioFileExtension,
                                 audioTracks = audioTracks.map { it.first },
+                                folders = if (documents.isNotEmpty()) listOf(notenFolder) else emptyList(),
                                 documents = documents.map { it.first },
                             )
                             BeatCoachZip.packBeachCoachZipFile(
@@ -248,10 +254,14 @@ private fun createAudioTrack(file: PlatformFile): SerializableAudioTrack =
         fileNameInZip = file.name,
     )
 
-private fun createDocument(file: PlatformFile, sortOrder: Int): SerializableDocument =
+private fun createDocument(
+    file: PlatformFile,
+    sortOrder: Int,
+    parentFolderId: String,
+): SerializableDocument =
     SerializableDocument(
         id = UUID.randomUUID().toString(),
-        parentFolderId = null,
+        parentFolderId = parentFolderId,
         name = file.nameWithoutExtension,
         sortOrder = sortOrder,
         fileNameInZip = file.name,
