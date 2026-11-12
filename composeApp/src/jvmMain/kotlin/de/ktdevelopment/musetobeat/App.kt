@@ -1,4 +1,3 @@
-@file:OptIn(ExperimentalUuidApi::class)
 
 package de.ktdevelopment.musetobeat
 
@@ -26,7 +25,6 @@ import io.github.vinceglb.filekit.toKotlinxIoPath
 import io.github.vinceglb.filekit.utils.div
 import kotlinx.io.files.Path
 import org.jetbrains.compose.ui.tooling.preview.Preview
-import kotlin.uuid.ExperimentalUuidApi
 
 @Composable
 @Preview
@@ -91,7 +89,12 @@ fun App() {
                             onClick = {
                                 fileDestination.let { destination ->
                                     if (destination != null) {
-                                        BeatCoachBinaryCreator.createZip(destination, song, audioFileSource)
+                                        BeatCoachZip.packBeachCoachZipFile(
+                                            songJson = songSerializer.encodeToString(song),
+                                            audioTracks = emptyList(),
+                                            outputFile = PlatformFile(destination),
+                                            documentFiles = emptyList()
+                                        )
                                         resultingBeatCoachBinary = PlatformFile(destination)
                                         ProcessBuilder("open", destination.parent.toString()).start()
                                     }
@@ -111,17 +114,6 @@ fun App() {
                     serializableSongHolder.let { song ->
                         if (song != null) {
                             val songJson = songSerializer.encodeToString(song)
-                            Text(text = songJson)
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.width(64.dp))
-                Column {
-                    Text("Output: ")
-                    Spacer(modifier = Modifier.height(16.dp))
-                    resultingBeatCoachBinary.let { beatCoachBinary ->
-                        if (beatCoachBinary != null) {
-                            val songJson = songSerializer.encodeToString(BeatCoachBinaryReader.read(beatCoachBinary))
                             Text(text = songJson)
                         }
                     }

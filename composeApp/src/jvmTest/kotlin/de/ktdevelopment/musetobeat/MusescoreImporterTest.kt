@@ -12,7 +12,7 @@ private val Int.bpm: SerializableBPM
 private fun timeSignature(numberOfBars: Int): SerializableTimeSignature =
     SerializableTimeSignature(beatsPerBar = 4, beatUnit = 4, numberOfBars = numberOfBars)
 
-class MusescorePartImporterTest {
+class MusescoreImporterTest {
 
     @Test
     fun `parse Konflikt correctly`() {
@@ -137,7 +137,7 @@ class MusescorePartImporterTest {
         )
 
         assert(song.name == expected.name)
-//        assert(song.parts.size == expected.parts.size)
+        assert(song.parts.size == expected.parts.size)
         expected.parts.forEachIndexed { index, expectedPart ->
             val actualPart = song.parts[index]
             assert(actualPart == expectedPart) {

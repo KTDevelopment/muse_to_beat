@@ -70,66 +70,114 @@ object MusescorePartImporter {
 private fun List<RehearsalSection>.extractSong(name: String): SerializableSong {
     var timeSignature: TimeSignature? = null
     var tempo: Int? = null
-    return SerializableSong(name = name, audioFileExtension = null, parts = mapIndexed { index, section ->
+
+    val parts = flatMapIndexed { index, section ->
         val measures = section.tempoGroups.flatMap { it.measures }
-        var name = section.rehearsalMark
         tempo = measures.first().tempoMarker ?: tempo
-        timeSignature = measures.firstNotNullOfOrNull { it.timeSignature } ?: timeSignature
+
+        val timeSignatureRuns = measures.groupByTimeSignature(timeSignature)
+        timeSignature = timeSignatureRuns.lastOrNull()?.timeSignature ?: timeSignature
 
         checkNotNull(tempo)
         checkNotNull(timeSignature)
 
-        if (section.tempoGroups.any { it.tempoChangeType != null }) {
-            section.tempoGroups.map { group ->
-                val measureCount = group.measures.size
-                val tempoChange = group.tempoChangeType
-                if (tempoChange != null) {
-                    val sectionForTempoExtraction = if (index + 1 < this.size) this[index + 1] else this[index]
-                    when (tempoChange) {
-                        is TempoChangeType.Accelerando ->{
-                            val part = SerializablePartV2.Accelerando(
-                                name = "$name-Accelerando",
-                                timeSignature = timeSignature!!.withNumberOfBars(measureCount),
-                                startSerializableBpm = SerializableBPM(tempo!!),
-                                endSerializableBpm = SerializableBPM(sectionForTempoExtraction.extractTempo()),
-                            )
-                            tempo = sectionForTempoExtraction.extractTempo()
-                            name = "$name-Rest"
-                            part
-                        }
+        val sectionForTempoExtraction = if (index + 1 < this.size) this[index + 1] else this[index]
+        val hasMultipleTimeSignatures = timeSignatureRuns.size > 1
 
-                        is TempoChangeType.Ritardando -> {
-                            val part = SerializablePartV2.Ritardando(
-                                name = "$name-Ritardando",
-                                timeSignature = timeSignature!!.withNumberOfBars(measureCount),
-                                startSerializableBpm = SerializableBPM(tempo!!),
-                                endSerializableBpm = SerializableBPM(sectionForTempoExtraction.extractTempo()),
-                            )
-                            tempo = sectionForTempoExtraction.extractTempo()
-                            name = "$name-Rest"
-                            part
+        timeSignatureRuns.flatMapIndexed { runIndex, run ->
+            var partName = if (hasMultipleTimeSignatures) {
+                "${section.rehearsalMark}${runIndex + 1}"
+            } else {
+                section.rehearsalMark
+            }
+            val tempoGroups = subgroupByTempoChange(run.measures)
+
+            if (tempoGroups.any { it.tempoChangeType != null }) {
+                tempoGroups.map { group ->
+                    val measureCount = group.measures.size
+                    val tempoChange = group.tempoChangeType
+                    if (tempoChange != null) {
+                        when (tempoChange) {
+                            is TempoChangeType.Accelerando -> {
+                                val part = SerializablePartV2.Accelerando(
+                                    name = "$partName-Accelerando",
+                                    timeSignature = run.timeSignature.withNumberOfBars(measureCount),
+                                    startSerializableBpm = SerializableBPM(tempo!!),
+                                    endSerializableBpm = SerializableBPM(sectionForTempoExtraction.extractTempo()),
+                                )
+                                tempo = sectionForTempoExtraction.extractTempo()
+                                partName = "$partName-Rest"
+                                part
+                            }
+
+                            is TempoChangeType.Ritardando -> {
+                                val part = SerializablePartV2.Ritardando(
+                                    name = "$partName-Ritardando",
+                                    timeSignature = run.timeSignature.withNumberOfBars(measureCount),
+                                    startSerializableBpm = SerializableBPM(tempo!!),
+                                    endSerializableBpm = SerializableBPM(sectionForTempoExtraction.extractTempo()),
+                                )
+                                tempo = sectionForTempoExtraction.extractTempo()
+                                partName = "$partName-Rest"
+                                part
+                            }
                         }
+                    } else {
+                        SerializablePartV2.Phrase(
+                            name = partName,
+                            timeSignature = run.timeSignature.withNumberOfBars(measureCount),
+                            serializableBpm = SerializableBPM(tempo!!)
+                        )
                     }
-                } else {
+                }.combineAllWithoutTempoChange()
+            } else {
+                listOf<SerializablePartV2>(
                     SerializablePartV2.Phrase(
-                        name = name,
-                        timeSignature = timeSignature!!.withNumberOfBars(measureCount),
+                        name = partName,
+                        timeSignature = run.timeSignature.withNumberOfBars(run.measures.size),
                         serializableBpm = SerializableBPM(tempo!!)
                     )
-                }
-            }.combineAllWithoutTempoChange()
-        } else {
-            val measureCount = section.tempoGroups.flatMap { it.measures }.size
-            listOf<SerializablePartV2>(
-                SerializablePartV2.Phrase(
-                    name = name,
-                    timeSignature = timeSignature.withNumberOfBars(measureCount),
-                    serializableBpm = SerializableBPM(tempo)
                 )
-            )
+            }
         }
-    }.flatten())
+    }
 
+    return SerializableSong(name = name, audioFileExtension = null, parts = parts)
+}
+
+/**
+ * Splits [this] into consecutive runs of measures that share the same time signature. The time
+ * signature of a measure is carried over from the previous one when the measure itself does not
+ * declare a new one (MuseScore only writes a `TimeSig` element on a change). [initial] is the time
+ * signature carried over from the previous section.
+ */
+private fun List<Measure>.groupByTimeSignature(initial: TimeSignature?): List<TimeSignatureRun> {
+    val runs = mutableListOf<TimeSignatureRun>()
+    var currentSignature = initial
+    var runSignature: TimeSignature? = null
+    var runMeasures = mutableListOf<Measure>()
+
+    fun flushRun() {
+        val signature = runSignature
+        if (signature != null && runMeasures.isNotEmpty()) {
+            runs.add(TimeSignatureRun(signature, runMeasures.toList()))
+        }
+        runMeasures = mutableListOf()
+    }
+
+    for (measure in this) {
+        measure.timeSignature?.let { currentSignature = it }
+        val signature = currentSignature ?: continue
+
+        if (runSignature != null && runSignature != signature) {
+            flushRun()
+        }
+        runSignature = signature
+        runMeasures.add(measure)
+    }
+    flushRun()
+
+    return runs
 }
 
 private fun TimeSignature.withNumberOfBars(numberOfBars: Int): SerializableTimeSignature =
@@ -207,6 +255,11 @@ private fun Element?.extractTempoChangeOrNull(): TempoChangeType? {
 private data class TimeSignature(
     val beatsPerBar: Int,
     val beatUnit: Int,
+)
+
+private data class TimeSignatureRun(
+    val timeSignature: TimeSignature,
+    val measures: List<Measure>,
 )
 
 private data class Measure(

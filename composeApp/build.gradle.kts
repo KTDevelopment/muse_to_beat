@@ -28,6 +28,9 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
             implementation(libs.ksoup)
             implementation(libs.okio)
+            implementation(libs.kmp.zip)
+            implementation(libs.kmp.zip.okio)
+            implementation(libs.kmp.zip.kotlinx)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
