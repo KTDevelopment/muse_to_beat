@@ -4,7 +4,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-const val BEAT_COACH_BINARY_FILE_EXTENSION = "beatcb"
 const val BEAT_COACH_ARCHIVE_FILE_EXTENSION = "beatcz"
 
 

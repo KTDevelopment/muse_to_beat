@@ -1,4 +1,3 @@
-
 package de.ktdevelopment.musetobeat
 
 import androidx.compose.foundation.background
@@ -13,18 +12,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import de.ktdevelopment.musetobeat.beatcoach.BEAT_COACH_BINARY_FILE_EXTENSION
-import de.ktdevelopment.musetobeat.beatcoach.SerializableSong
-import de.ktdevelopment.musetobeat.beatcoach.songSerializer
-import io.github.vinceglb.filekit.PlatformFile
+import de.ktdevelopment.musetobeat.beatcoach.*
+import io.github.vinceglb.filekit.*
 import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
+import io.github.vinceglb.filekit.dialogs.compose.rememberDirectoryPickerLauncher
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
-import io.github.vinceglb.filekit.extension
-import io.github.vinceglb.filekit.toKotlinxIoPath
 import io.github.vinceglb.filekit.utils.div
 import kotlinx.io.files.Path
 import org.jetbrains.compose.ui.tooling.preview.Preview
+import java.util.*
 
 @Composable
 @Preview
@@ -40,15 +37,10 @@ fun App() {
         ) {
             var fileDestination by remember { mutableStateOf<Path?>(null) }
             var serializableSongHolder by remember { mutableStateOf<SerializableSong?>(null) }
-            var audioFileSource by remember { mutableStateOf<PlatformFile?>(null) }
+            var audioFolderFiles by remember { mutableStateOf<List<PlatformFile>>(emptyList()) }
+            var documentFolderFiles by remember { mutableStateOf<List<PlatformFile>>(emptyList()) }
 
             var resultingBeatCoachBinary by remember { mutableStateOf<PlatformFile?>(null) }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "Musescore Datei zu BeatCoach Datei",
-            )
-            Spacer(modifier = Modifier.height(16.dp))
 
             val museFileLauncher = rememberFilePickerLauncher(
                 type = FileKitType.File(listOf("mscz")),
@@ -56,65 +48,129 @@ fun App() {
             ) { file ->
                 if (file == null) return@rememberFilePickerLauncher
                 val song = MusescorePartImporter.parseMusescoreXMl(file.toKotlinxIoPath().toString())
-                fileDestination = file.toKotlinxIoPath().parent!! / "${song.name}.$BEAT_COACH_BINARY_FILE_EXTENSION"
+                fileDestination = file.toKotlinxIoPath().parent!! / "${song.name}.$BEAT_COACH_ARCHIVE_FILE_EXTENSION"
                 serializableSongHolder = song
             }
 
-            val audioFileLauncher = rememberFilePickerLauncher(
-                type = FileKitType.File(),
-                mode = FileKitMode.Single,
-            ) { file ->
-                if (file == null) return@rememberFilePickerLauncher
-                audioFileSource = file
-                serializableSongHolder = serializableSongHolder!!.copy(audioFileExtension = file.extension)
+            val audioFolderLauncher = rememberDirectoryPickerLauncher(
+                title = "Audio Ordner auswählen",
+            ) { folder ->
+                if (folder == null) return@rememberDirectoryPickerLauncher
+                audioFolderFiles = folder.listFilesInFolder()
             }
 
-            Row {
-                OutlinedButton(
-                    onClick = { museFileLauncher.launch() },
+            val documentFolderLauncher = rememberDirectoryPickerLauncher(
+                title = "Dokumente Ordner auswählen",
+            ) { folder ->
+                if (folder == null) return@rememberDirectoryPickerLauncher
+                documentFolderFiles = folder.listFilesInFolder()
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Musescore Datei zu BeatCoach Datei",
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Button(
+                    onClick = {
+                        val song = serializableSongHolder
+                        val destination = fileDestination
+                        if (song != null && destination != null) {
+                            val audioTracks = audioFolderFiles.map { file ->
+                                createAudioTrack(file) to file
+                            }
+                            val documents = documentFolderFiles.mapIndexed { index, file ->
+                                createDocument(file, index) to file
+                            }
+                            val songToSave = song.copy(
+                                audioFileExtension = audioFolderFiles.firstOrNull()?.extension
+                                    ?: song.audioFileExtension,
+                                audioTracks = audioTracks.map { it.first },
+                                documents = documents.map { it.first },
+                            )
+                            BeatCoachZip.packBeachCoachZipFile(
+                                songJson = songSerializer.encodeToString(songToSave),
+                                audioTracks = audioTracks,
+                                outputFile = PlatformFile(destination),
+                                documentFiles = documents,
+                            )
+                            resultingBeatCoachBinary = PlatformFile(destination)
+                            ProcessBuilder("open", destination.parent.toString()).start()
+                        }
+                    },
+                    enabled = serializableSongHolder != null,
                 ) {
-                    Text(text = "MSCZ Datei auswählen")
+                    Text(text = "Speichern")
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    OutlinedButton(
+                        onClick = { museFileLauncher.launch() },
+                    ) {
+                        Text(text = "MSCZ Datei auswählen")
+                    }
+                    serializableSongHolder?.let { song ->
+                        Spacer(modifier = Modifier.height(16.dp))
+                        SongSummary(song)
+                    }
                 }
 
-                serializableSongHolder.let { song ->
-                    if (song != null) {
-                        Spacer(modifier = Modifier.width(16.dp))
-                        OutlinedButton(
-                            onClick = { audioFileLauncher.launch() },
-                        ) {
-                            Text(text = "Audio Datei auswählen")
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Button(
-                            onClick = {
-                                fileDestination.let { destination ->
-                                    if (destination != null) {
-                                        BeatCoachZip.packBeachCoachZipFile(
-                                            songJson = songSerializer.encodeToString(song),
-                                            audioTracks = emptyList(),
-                                            outputFile = PlatformFile(destination),
-                                            documentFiles = emptyList()
-                                        )
-                                        resultingBeatCoachBinary = PlatformFile(destination)
-                                        ProcessBuilder("open", destination.parent.toString()).start()
-                                    }
-                                }
-                            },
-                        ) {
-                            Text(text = "Speichern")
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    OutlinedButton(
+                        onClick = { audioFolderLauncher.launch() },
+                    ) {
+                        Text(text = "Audio Ordner auswählen")
+                    }
+                    if (audioFolderFiles.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(text = "${audioFolderFiles.size} Audio Datei(en) ausgewählt")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        audioFolderFiles.forEach { file ->
+                            Text(
+                                text = file.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
                         }
                     }
                 }
-            }
 
-            Row {
-                Column {
-                    Text("Input: ")
-                    Spacer(modifier = Modifier.height(16.dp))
-                    serializableSongHolder.let { song ->
-                        if (song != null) {
-                            val songJson = songSerializer.encodeToString(song)
-                            Text(text = songJson)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    OutlinedButton(
+                        onClick = { documentFolderLauncher.launch() },
+                    ) {
+                        Text(text = "Dokumente Ordner auswählen")
+                    }
+                    if (documentFolderFiles.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(text = "${documentFolderFiles.size} Dokument(e) ausgewählt")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        documentFolderFiles.forEach { file ->
+                            Text(
+                                text = file.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
                         }
                     }
                 }
@@ -123,3 +179,57 @@ fun App() {
         }
     }
 }
+
+@Composable
+private fun SongSummary(song: SerializableSong) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = song.name,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        song.parts.forEach { part ->
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = part.summaryText(),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}
+
+private fun SerializablePartV2.summaryText(): String {
+    val timeSignatureText = "${timeSignature.beatsPerBar}/${timeSignature.beatUnit}"
+    val bars = timeSignature.numberOfBars
+    val tempoText = when (this) {
+        is SerializablePartV2.Phrase -> "${serializableBpm.value} BPM"
+        is SerializablePartV2.Accelerando ->
+            "accel. ${startSerializableBpm.value} → ${endSerializableBpm.value} BPM"
+        is SerializablePartV2.Ritardando ->
+            "rit. ${startSerializableBpm.value} → ${endSerializableBpm.value} BPM"
+    }
+    return "$name · $tempoText · $timeSignatureText · $bars Takte"
+}
+
+private fun PlatformFile.listFilesInFolder(): List<PlatformFile> =
+    list()
+        .filter { file -> file.isRegularFile() && !file.name.startsWith(".") }
+        .sortedBy { file -> file.name.lowercase() }
+
+private fun createAudioTrack(file: PlatformFile): SerializableAudioTrack =
+    SerializableAudioTrack(
+        id = UUID.randomUUID().toString(),
+        name = file.nameWithoutExtension,
+        audioFileExtension = file.extension,
+        fileNameInZip = file.name,
+    )
+
+private fun createDocument(file: PlatformFile, sortOrder: Int): SerializableDocument =
+    SerializableDocument(
+        id = UUID.randomUUID().toString(),
+        parentFolderId = null,
+        name = file.nameWithoutExtension,
+        sortOrder = sortOrder,
+        fileNameInZip = file.name,
+    )
