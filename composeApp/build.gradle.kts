@@ -59,6 +59,20 @@ compose.desktop {
     }
 }
 
+// Convenience task: builds the macOS .dmg installer (via the Compose Desktop plugin)
+// and copies the result into build/dist/.
+// Usage: ./gradlew dmg
+val dmg by tasks.registering(Copy::class) {
+    group = "distribution"
+    description = "Builds the macOS .dmg installer and copies it to build/dist."
+    dependsOn(":composeApp:packageDmg")
+    from(layout.buildDirectory.dir("compose/binaries/main/dmg")) {
+        include("**/*.dmg")
+    }
+    into(layout.buildDirectory.dir("dist"))
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
 @OptIn(ExperimentalKotlinGradlePluginApi::class)
 powerAssert {
     functions = listOf("kotlin.assert", "kotlin.test.assertTrue", "kotlin.test.assertEquals", "kotlin.test.assertNull")
