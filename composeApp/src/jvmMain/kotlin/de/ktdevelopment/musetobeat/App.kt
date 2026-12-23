@@ -1,16 +1,29 @@
 package de.ktdevelopment.musetobeat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.awtTransferable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import de.ktdevelopment.musetobeat.beatcoach.*
 import io.github.vinceglb.filekit.*
@@ -25,8 +38,154 @@ import java.util.*
 
 @Composable
 @Preview
+@OptIn(ExperimentalComposeUiApi::class)
 fun App() {
     MaterialTheme {
+        var fileDestination by remember { mutableStateOf<Path?>(null) }
+        var serializableSongHolder by remember { mutableStateOf<SerializableSong?>(null) }
+        var audioFolderFiles by remember { mutableStateOf<List<PlatformFile>>(emptyList()) }
+        var documentFolderFiles by remember { mutableStateOf<List<PlatformFile>>(emptyList()) }
+        var isAudioFolderSelected by remember { mutableStateOf(false) }
+        var isDocumentFolderSelected by remember { mutableStateOf(false) }
+        var importError by remember { mutableStateOf<String?>(null) }
+        var isMuseFileDragOver by remember { mutableStateOf(false) }
+        var isAudioFolderDragOver by remember { mutableStateOf(false) }
+        var isDocumentFolderDragOver by remember { mutableStateOf(false) }
+        var audioFolderError by remember { mutableStateOf<String?>(null) }
+        var documentFolderError by remember { mutableStateOf<String?>(null) }
+
+        var resultingBeatCoachBinary by remember { mutableStateOf<PlatformFile?>(null) }
+
+        val importMuseFile: (Path) -> Unit = { museFilePath ->
+            try {
+                val parentPath = checkNotNull(museFilePath.parent) {
+                    "MuseScore-Datei muss in einem Ordner liegen"
+                }
+                val song = MusescorePartImporter.parseMusescoreXMl(museFilePath.toString())
+                val exportFolder = PlatformFile(parentPath).findChildFolder("EXPORT")
+                val audioFolder = exportFolder?.findChildFolder("_Audios")
+                    ?: exportFolder?.findChildFolder("_Audio")
+
+                val newDocumentFolderFiles = exportFolder?.listFilesInFolder().orEmpty()
+                val newAudioFolderFiles = audioFolder?.listFilesInFolder().orEmpty()
+
+                fileDestination = parentPath / "${song.name}.$BEAT_COACH_ARCHIVE_FILE_EXTENSION"
+                serializableSongHolder = song
+                documentFolderFiles = newDocumentFolderFiles
+                audioFolderFiles = newAudioFolderFiles
+                isDocumentFolderSelected = exportFolder != null
+                isAudioFolderSelected = audioFolder != null
+                importError = null
+                documentFolderError = null
+                audioFolderError = null
+            } catch (exception: Exception) {
+                importError = "MSCZ-Datei konnte nicht geladen werden: ${exception.message ?: "Unbekannter Fehler"}"
+            }
+        }
+
+        val selectAudioFolder: (PlatformFile) -> Unit = { folder ->
+            try {
+                val files = folder.listFilesInFolder()
+                audioFolderFiles = files
+                isAudioFolderSelected = true
+                audioFolderError = null
+            } catch (exception: Exception) {
+                audioFolderError = "Audio-Ordner konnte nicht geladen werden: ${exception.message ?: "Unbekannter Fehler"}"
+            }
+        }
+        val selectDocumentFolder: (PlatformFile) -> Unit = { folder ->
+            try {
+                val files = folder.listFilesInFolder()
+                documentFolderFiles = files
+                isDocumentFolderSelected = true
+                documentFolderError = null
+            } catch (exception: Exception) {
+                documentFolderError = "Dokumente-Ordner konnte nicht geladen werden: ${exception.message ?: "Unbekannter Fehler"}"
+            }
+        }
+
+        val currentImportMuseFile by rememberUpdatedState(importMuseFile)
+        val currentSelectAudioFolder by rememberUpdatedState(selectAudioFolder)
+        val currentSelectDocumentFolder by rememberUpdatedState(selectDocumentFolder)
+        val dragAndDropTarget = remember {
+            object : DragAndDropTarget {
+                override fun onEntered(event: DragAndDropEvent) {
+                    isMuseFileDragOver = true
+                }
+
+                override fun onExited(event: DragAndDropEvent) {
+                    isMuseFileDragOver = false
+                }
+
+                override fun onDrop(event: DragAndDropEvent): Boolean {
+                    isMuseFileDragOver = false
+                    val file = msczFileFromTransferable(event.awtTransferable)
+                    if (file == null) {
+                        importError = "Bitte genau eine vorhandene MSCZ-Datei ablegen."
+                        return false
+                    }
+                    currentImportMuseFile(Path(file.absolutePath))
+                    return true
+                }
+
+                override fun onEnded(event: DragAndDropEvent) {
+                    isMuseFileDragOver = false
+                }
+            }
+        }
+        val audioFolderDragAndDropTarget = remember {
+            object : DragAndDropTarget {
+                override fun onEntered(event: DragAndDropEvent) {
+                    isAudioFolderDragOver = true
+                }
+
+                override fun onExited(event: DragAndDropEvent) {
+                    isAudioFolderDragOver = false
+                }
+
+                override fun onDrop(event: DragAndDropEvent): Boolean {
+                    isAudioFolderDragOver = false
+                    val folder = directoryFromTransferable(event.awtTransferable)
+                    if (folder == null) {
+                        audioFolderError = "Bitte genau einen vorhandenen Audio-Ordner ablegen."
+                        return false
+                    }
+                    currentSelectAudioFolder(PlatformFile(Path(folder.absolutePath)))
+                    return true
+                }
+
+                override fun onEnded(event: DragAndDropEvent) {
+                    isAudioFolderDragOver = false
+                }
+            }
+        }
+        val documentFolderDragAndDropTarget = remember {
+            object : DragAndDropTarget {
+                override fun onEntered(event: DragAndDropEvent) {
+                    isDocumentFolderDragOver = true
+                }
+
+                override fun onExited(event: DragAndDropEvent) {
+                    isDocumentFolderDragOver = false
+                }
+
+                override fun onDrop(event: DragAndDropEvent): Boolean {
+                    isDocumentFolderDragOver = false
+                    val folder = directoryFromTransferable(event.awtTransferable)
+                    if (folder == null) {
+                        documentFolderError = "Bitte genau einen vorhandenen Dokumente-Ordner ablegen."
+                        return false
+                    }
+                    currentSelectDocumentFolder(PlatformFile(Path(folder.absolutePath)))
+                    return true
+                }
+
+                override fun onEnded(event: DragAndDropEvent) {
+                    isDocumentFolderDragOver = false
+                }
+            }
+        }
+
         Column(
             modifier = Modifier
                 .background(MaterialTheme.colorScheme.primaryContainer)
@@ -35,47 +194,26 @@ fun App() {
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            var fileDestination by remember { mutableStateOf<Path?>(null) }
-            var serializableSongHolder by remember { mutableStateOf<SerializableSong?>(null) }
-            var audioFolderFiles by remember { mutableStateOf<List<PlatformFile>>(emptyList()) }
-            var documentFolderFiles by remember { mutableStateOf<List<PlatformFile>>(emptyList()) }
-
-            var resultingBeatCoachBinary by remember { mutableStateOf<PlatformFile?>(null) }
-
             val museFileLauncher = rememberFilePickerLauncher(
                 type = FileKitType.File(listOf("mscz")),
                 mode = FileKitMode.Single,
             ) { file ->
                 if (file == null) return@rememberFilePickerLauncher
-                val museFilePath = file.toKotlinxIoPath()
-                val parentPath = museFilePath.parent
-                val song = MusescorePartImporter.parseMusescoreXMl(museFilePath.toString())
-                checkNotNull(parentPath) {
-                    "MuseScore file must be in a folder"
-                }
-                fileDestination = parentPath / "${song.name}.$BEAT_COACH_ARCHIVE_FILE_EXTENSION"
-                serializableSongHolder = song
-
-                val exportFolder = PlatformFile(parentPath).findChildFolder("EXPORT")
-                val audioFolder = exportFolder?.findChildFolder("_Audios")
-                    ?: exportFolder?.findChildFolder("_Audio")
-
-                documentFolderFiles = exportFolder?.listFilesInFolder().orEmpty()
-                audioFolderFiles = audioFolder?.listFilesInFolder().orEmpty()
+                importMuseFile(file.toKotlinxIoPath())
             }
 
             val audioFolderLauncher = rememberDirectoryPickerLauncher(
                 title = "Audio Ordner auswählen",
             ) { folder ->
                 if (folder == null) return@rememberDirectoryPickerLauncher
-                audioFolderFiles = folder.listFilesInFolder()
+                selectAudioFolder(folder)
             }
 
             val documentFolderLauncher = rememberDirectoryPickerLauncher(
                 title = "Dokumente Ordner auswählen",
             ) { folder ->
                 if (folder == null) return@rememberDirectoryPickerLauncher
-                documentFolderFiles = folder.listFilesInFolder()
+                selectDocumentFolder(folder)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -138,10 +276,39 @@ fun App() {
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    OutlinedButton(
-                        onClick = { museFileLauncher.launch() },
+                    SelectionDropZone(
+                        isDragOver = isMuseFileDragOver,
+                        target = dragAndDropTarget,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     ) {
-                        Text(text = "MSCZ Datei auswählen")
+                        OutlinedButton(
+                            onClick = { museFileLauncher.launch() },
+                        ) {
+                            Text(text = "MSCZ Datei auswählen")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                fileDestination = null
+                                serializableSongHolder = null
+                                resultingBeatCoachBinary = null
+                                importError = null
+                            },
+                            enabled = serializableSongHolder != null,
+                        ) {
+                            Text(text = "Auswahl zurücksetzen")
+                        }
+                        Text(
+                            text = "oder eine .mscz-Datei hier ablegen",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    importError?.let { message ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                     serializableSongHolder?.let { song ->
                         Spacer(modifier = Modifier.height(16.dp))
@@ -153,10 +320,38 @@ fun App() {
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    OutlinedButton(
-                        onClick = { audioFolderLauncher.launch() },
+                    SelectionDropZone(
+                        isDragOver = isAudioFolderDragOver,
+                        target = audioFolderDragAndDropTarget,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                     ) {
-                        Text(text = "Audio Ordner auswählen")
+                        OutlinedButton(
+                            onClick = { audioFolderLauncher.launch() },
+                        ) {
+                            Text(text = "Audio Ordner auswählen")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                audioFolderFiles = emptyList()
+                                isAudioFolderSelected = false
+                                audioFolderError = null
+                            },
+                            enabled = isAudioFolderSelected,
+                        ) {
+                            Text(text = "Auswahl zurücksetzen")
+                        }
+                        Text(
+                            text = "oder einen Audio-Ordner hier ablegen",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    audioFolderError?.let { message ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                     if (audioFolderFiles.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(16.dp))
@@ -171,6 +366,12 @@ fun App() {
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                         }
+                    } else if (isAudioFolderSelected) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Leerer Audio-Ordner ausgewählt",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 }
 
@@ -178,10 +379,38 @@ fun App() {
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    OutlinedButton(
-                        onClick = { documentFolderLauncher.launch() },
+                    SelectionDropZone(
+                        isDragOver = isDocumentFolderDragOver,
+                        target = documentFolderDragAndDropTarget,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                     ) {
-                        Text(text = "Dokumente Ordner auswählen")
+                        OutlinedButton(
+                            onClick = { documentFolderLauncher.launch() },
+                        ) {
+                            Text(text = "Dokumente Ordner auswählen")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                documentFolderFiles = emptyList()
+                                isDocumentFolderSelected = false
+                                documentFolderError = null
+                            },
+                            enabled = isDocumentFolderSelected,
+                        ) {
+                            Text(text = "Auswahl zurücksetzen")
+                        }
+                        Text(
+                            text = "oder einen Dokumente-Ordner hier ablegen",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    documentFolderError?.let { message ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = message,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                     if (documentFolderFiles.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(16.dp))
@@ -196,12 +425,71 @@ fun App() {
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                         }
+                    } else if (isDocumentFolderSelected) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Leerer Dokumente-Ordner ausgewählt",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 }
             }
 
         }
     }
+}
+
+@Composable
+@OptIn(ExperimentalComposeUiApi::class)
+private fun SelectionDropZone(
+    isDragOver: Boolean,
+    target: DragAndDropTarget,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val dropZoneShape = RoundedCornerShape(12.dp)
+    val dropZoneColor = if (isDragOver) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val dropZoneBorderColor = if (isDragOver) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
+
+    Column(
+        modifier = modifier
+            .clip(dropZoneShape)
+            .background(dropZoneColor)
+            .drawBehind {
+                val strokeWidth = 2.dp.toPx()
+                val inset = strokeWidth / 2
+                drawRoundRect(
+                    color = dropZoneBorderColor,
+                    topLeft = Offset(inset, inset),
+                    size = Size(
+                        width = size.width - strokeWidth,
+                        height = size.height - strokeWidth,
+                    ),
+                    cornerRadius = CornerRadius(12.dp.toPx()),
+                    style = Stroke(
+                        width = strokeWidth,
+                        pathEffect = PathEffect.dashPathEffect(
+                            floatArrayOf(10.dp.toPx(), 6.dp.toPx()),
+                        ),
+                    ),
+                )
+            }
+            .dragAndDropTarget(
+                shouldStartDragAndDrop = { true },
+                target = target,
+            )
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = content,
+    )
 }
 
 @Composable
