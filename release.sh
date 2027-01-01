@@ -139,5 +139,11 @@ if [[ "$reuse_local_tag" != true ]]; then
     git tag -a "$tag" -m "Release $tag"
 fi
 
-printf 'Release-Tag %s erstellt, du musst nun einmal pushen damit der Release erstellt wird.' \
-    "$tag"
+if ! git push "$remote" "refs/tags/$tag"; then
+    printf 'Push fehlgeschlagen. Der lokale Tag %s bleibt erhalten. Nach Behebung des Fehlers kannst du ./release.sh %s erneut ausführen und den Push bestätigen.\n' \
+        "$tag" "$version" >&2
+    exit 1
+fi
+
+printf 'Release-Tag %s wurde nach %s gepusht; GitHub Actions startet den Build und die Veröffentlichung.\n' \
+    "$tag" "$remote"
