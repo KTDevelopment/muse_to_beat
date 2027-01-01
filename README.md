@@ -25,14 +25,17 @@ Starte die Entwicklungs-Version über die Run-Konfiguration in deiner IDE oder d
 
 ### GitHub Release erstellen
 
-Erstelle für eine stabile Version einen Tag im Format `vMAJOR.MINOR.PATCH` und pushe ihn zu GitHub:
+Starte im Projektverzeichnis das Release-Skript:
 
 ```shell
-git tag v1.2.3
-git push origin v1.2.3
+./release.sh
 ```
 
-GitHub Actions führt die JVM-Tests aus und baut anschließend native Installer für macOS (Apple Silicon und Intel), Windows (x64) und Linux (x64). Nach erfolgreichen Builds werden die `.dmg`-, `.msi`- und `.deb`-Dateien als Assets eines GitHub Releases veröffentlicht. Die Versionskomponenten müssen für Windows-MSI `MAJOR` und `MINOR` höchstens `255` sowie `PATCH` höchstens `65535` sein; führende Nullen sind nicht erlaubt.
+Das Skript zeigt die höchste gültige Versionsnummer auf dem konfigurierten Push-Ziel an oder weist ausdrücklich darauf hin, wenn es dort noch keine gibt. Gib anschließend die neue Version im Format `MAJOR.MINOR.PATCH` ein (zum Beispiel `1.2.3`); alternativ kannst du sie direkt übergeben, etwa `./release.sh 1.2.3`. Nach deiner Bestätigung wird ein annotierter Tag erstellt und ausschließlich dieser Tag gepusht. Schlägt der Push fehl, bleibt der lokale Tag erhalten und kann nach Behebung des Fehlers erneut gepusht werden.
+
+Das Skript benötigt Bash und Git, ein sauberes Arbeitsverzeichnis sowie genau ein eindeutig konfiguriertes Push-Ziel. Es überschreibt keine bereits existierenden Tags. Die Versionskomponenten müssen für Windows-MSI `MAJOR` und `MINOR` höchstens `255` sowie `PATCH` höchstens `65535` sein; führende Nullen sind nicht erlaubt.
+
+GitHub Actions führt die JVM-Tests aus und baut anschließend native Installer für macOS (Apple Silicon und Intel), Windows (x64) und Linux (x64). Nach erfolgreichen Builds werden die `.dmg`-, `.msi`- und `.deb`-Dateien als Assets eines GitHub Releases veröffentlicht.
 
 Die Installer werden derzeit nicht signiert oder notarisiert.
 
