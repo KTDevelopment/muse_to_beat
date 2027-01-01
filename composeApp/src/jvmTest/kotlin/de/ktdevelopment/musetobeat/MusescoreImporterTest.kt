@@ -4,6 +4,7 @@ import de.ktdevelopment.musetobeat.beatcoach.SerializableBPM
 import de.ktdevelopment.musetobeat.beatcoach.SerializablePartV2
 import de.ktdevelopment.musetobeat.beatcoach.SerializableSong
 import de.ktdevelopment.musetobeat.beatcoach.SerializableTimeSignature
+import java.io.File
 import kotlin.test.Test
 
 private val Int.bpm: SerializableBPM
@@ -11,6 +12,13 @@ private val Int.bpm: SerializableBPM
 
 private fun timeSignature(numberOfBars: Int): SerializableTimeSignature =
     SerializableTimeSignature(beatsPerBar = 4, beatUnit = 4, numberOfBars = numberOfBars)
+
+private fun msczFixture(name: String): String =
+    File(
+        requireNotNull(MusescoreImporterTest::class.java.getResource("/muse_inputs/$name")) {
+            "Missing MSCZ test resource: $name"
+        }.toURI(),
+    ).absolutePath
 
 class MusescoreImporterTest {
 
@@ -64,9 +72,7 @@ class MusescoreImporterTest {
             ),
         )
 
-        val song = MusescorePartImporter.parseMusescoreXMl(
-            "/Users/kevin/IdeaProjects/muse_to_beat/composeApp/src/jvmTest/resources/muse_inputs/Konflikt.mscz"
-        )
+        val song = MusescorePartImporter.parseMusescoreXMl(msczFixture("Konflikt.mscz"))
 
         assert(song.name == expected.name)
         assert(song.parts.size == expected.parts.size)
@@ -132,9 +138,7 @@ class MusescoreImporterTest {
             ),
         )
 
-        val song = MusescorePartImporter.parseMusescoreXMl(
-            "/Users/kevin/IdeaProjects/muse_to_beat/composeApp/src/jvmTest/resources/muse_inputs/Entscheidung.mscz"
-        )
+        val song = MusescorePartImporter.parseMusescoreXMl(msczFixture("Entscheidung.mscz"))
 
         assert(song.name == expected.name)
         assert(song.parts.size == expected.parts.size)
