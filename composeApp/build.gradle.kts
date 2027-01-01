@@ -51,7 +51,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "musetobeat"
-            packageVersion = "1.0.0"
+            packageVersion = providers.gradleProperty("packageVersion").orElse("1.0.0").get()
             macOS {
                 iconFile.set(project.file("src/jvmMain/composeResources/files/musetobeat_icon.icns"))
             }

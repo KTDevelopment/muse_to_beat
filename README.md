@@ -23,6 +23,19 @@ Starte die Entwicklungs-Version über die Run-Konfiguration in deiner IDE oder d
   .\gradlew.bat :composeApp:run
   ```
 
+### GitHub Release erstellen
+
+Erstelle für eine stabile Version einen Tag im Format `vMAJOR.MINOR.PATCH` und pushe ihn zu GitHub:
+
+```shell
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+GitHub Actions führt die JVM-Tests aus und baut anschließend native Installer für macOS (Apple Silicon und Intel), Windows (x64) und Linux (x64). Nach erfolgreichen Builds werden die `.dmg`-, `.msi`- und `.deb`-Dateien als Assets eines GitHub Releases veröffentlicht. Die Versionskomponenten müssen für Windows-MSI `MAJOR` und `MINOR` höchstens `255` sowie `PATCH` höchstens `65535` sein; führende Nullen sind nicht erlaubt.
+
+Die Installer werden derzeit nicht signiert oder notarisiert.
+
 ---
 
 Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…

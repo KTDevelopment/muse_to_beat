@@ -1,0 +1,154 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Validate release tag and package version
+        id: version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Release tags must use vMAJOR.MINOR.PATCH without leading zeroes (for example v1.2.3)." >&2
+            exit 1
+          fi
+
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          patch="${BASH_REMATCH[3]}"
+          if (( ${#major} > 3 || ${#minor} > 3 || ${#patch} > 5 )); then
+            echo "Version components exceed the Windows MSI limits (255.255.65535)." >&2
+            exit 1
+          fi
+          if (( major > 255 || minor > 255 || patch > 65535 )); then
+            echo "Version components exceed the Windows MSI limits (255.255.65535)." >&2
+            exit 1
+          fi
+
+          echo "version=${major}.${minor}.${patch}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: validate-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            artifact: macos-arm64
+            package-task: packageDmg
+            package-dir: dmg
+            extension: dmg
+          - os: macos-26-intel
+            artifact: macos-x64
+            package-task: packageDmg
+            package-dir: dmg
+            extension: dmg
+          - os: windows-2025
+            artifact: windows-x64
+            package-task: packageMsi
+            package-dir: msi
+            extension: msi
+          - os: ubuntu-24.04
+            artifact: linux-x64
+            package-task: packageDeb
+            package-dir: deb
+            extension: deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Add WiX Toolset to PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $wixBin = Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.14\bin'
+          foreach ($tool in @('candle.exe', 'light.exe')) {
+            if (-not (Test-Path (Join-Path $wixBin $tool))) {
+              throw "Required WiX tool not found: $(Join-Path $wixBin $tool)"
+            }
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $wixBin
+
+      - name: Run JVM tests and build native installer
+        shell: bash
+        run: ./gradlew :composeApp:jvmTest ":composeApp:${{ matrix.package-task }}" -PpackageVersion=${{ needs.validate-version.outputs.version }}
+
+      - name: Stage uniquely named release asset
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ needs.validate-version.outputs.version }}
+          ASSET_SUFFIX: ${{ matrix.artifact }}
+          PACKAGE_DIR: ${{ matrix.package-dir }}
+          PACKAGE_EXTENSION: ${{ matrix.extension }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          shopt -s nullglob
+          packages=("composeApp/build/compose/binaries/main/${PACKAGE_DIR}"/*."${PACKAGE_EXTENSION}")
+          if (( ${#packages[@]} != 1 )); then
+            echo "Expected exactly one ${PACKAGE_EXTENSION} package, found ${#packages[@]}." >&2
+            exit 1
+          fi
+          cp "${packages[0]}" "release-assets/musetobeat-${PACKAGE_VERSION}-${ASSET_SUFFIX}.${PACKAGE_EXTENSION}"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs:
+      - validate-version
+      - build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download platform installers
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(release-assets/*/*)
+          if (( ${#assets[@]} != 4 )); then
+            echo "Expected four platform installers, found ${#assets[@]}." >&2
+            exit 1
+          fi
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" \
+              --title "Muse to Beat $RELEASE_TAG" \
+              --generate-notes
+          fi
