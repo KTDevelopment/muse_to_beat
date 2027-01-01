@@ -1,15 +1,19 @@
 package de.ktdevelopment.musetobeat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
@@ -23,7 +27,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.ktdevelopment.musetobeat.beatcoach.*
 import io.github.vinceglb.filekit.*
@@ -53,6 +61,7 @@ fun App() {
         var isDocumentFolderDragOver by remember { mutableStateOf(false) }
         var audioFolderError by remember { mutableStateOf<String?>(null) }
         var documentFolderError by remember { mutableStateOf<String?>(null) }
+        var isHelpDialogVisible by remember { mutableStateOf(false) }
 
         var resultingBeatCoachBinary by remember { mutableStateOf<PlatformFile?>(null) }
 
@@ -217,53 +226,86 @@ fun App() {
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             ) {
-                Text(
-                    text = "Musescore Datei zu BeatCoach Datei",
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Button(
-                    onClick = {
-                        val song = serializableSongHolder
-                        val destination = fileDestination
-                        if (song != null && destination != null) {
-                            val audioTracks = audioFolderFiles.map { file ->
-                                createAudioTrack(file) to file
-                            }
-                            val notenFolder = SerializableDocumentFolder(
-                                id = UUID.randomUUID().toString(),
-                                name = "Noten",
-                                sortOrder = 0,
-                            )
-                            val documents = documentFolderFiles.mapIndexed { index, file ->
-                                createDocument(file, index, notenFolder.id) to file
-                            }
-                            val songToSave = song.copy(
-                                audioFileExtension = audioFolderFiles.firstOrNull()?.extension
-                                    ?: song.audioFileExtension,
-                                audioTracks = audioTracks.map { it.first },
-                                folders = if (documents.isNotEmpty()) listOf(notenFolder) else emptyList(),
-                                documents = documents.map { it.first },
-                            )
-                            BeatCoachZip.packBeachCoachZipFile(
-                                songJson = songSerializer.encodeToString(songToSave),
-                                audioTracks = audioTracks,
-                                outputFile = PlatformFile(destination),
-                                documentFiles = documents,
-                            )
-                            resultingBeatCoachBinary = PlatformFile(destination)
-                            ProcessBuilder("open", destination.parent.toString()).start()
-                        }
-                    },
-                    enabled = serializableSongHolder != null,
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(text = "Speichern")
+                    Text(
+                        text = "Musescore Datei zu BeatCoach Datei",
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            val song = serializableSongHolder
+                            val destination = fileDestination
+                            if (song != null && destination != null) {
+                                val audioTracks = audioFolderFiles.map { file ->
+                                    createAudioTrack(file) to file
+                                }
+                                val notenFolder = SerializableDocumentFolder(
+                                    id = UUID.randomUUID().toString(),
+                                    name = "Noten",
+                                    sortOrder = 0,
+                                )
+                                val documents = documentFolderFiles.mapIndexed { index, file ->
+                                    createDocument(file, index, notenFolder.id) to file
+                                }
+                                val songToSave = song.copy(
+                                    audioFileExtension = audioFolderFiles.firstOrNull()?.extension
+                                        ?: song.audioFileExtension,
+                                    audioTracks = audioTracks.map { it.first },
+                                    folders = if (documents.isNotEmpty()) listOf(notenFolder) else emptyList(),
+                                    documents = documents.map { it.first },
+                                )
+                                BeatCoachZip.packBeachCoachZipFile(
+                                    songJson = songSerializer.encodeToString(songToSave),
+                                    audioTracks = audioTracks,
+                                    outputFile = PlatformFile(destination),
+                                    documentFiles = documents,
+                                )
+                                resultingBeatCoachBinary = PlatformFile(destination)
+                                ProcessBuilder("open", destination.parent.toString()).start()
+                            }
+                        },
+                        enabled = serializableSongHolder != null,
+                    ) {
+                        Text(text = "Speichern")
+                    }
+                }
+                val helpIconColor = MaterialTheme.colorScheme.onSurface
+                IconButton(
+                    onClick = { isHelpDialogVisible = true },
+                    modifier = Modifier.align(Alignment.TopEnd).semantics {
+                        contentDescription = "Anleitung öffnen"
+                    },
+                ) {
+                    Canvas(modifier = Modifier.size(24.dp)) {
+                        val scale = size.width / 24f
+                        val questionMark = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(8f * scale, 8f * scale)
+                            quadraticTo(8f * scale, 5f * scale, 12f * scale, 5f * scale)
+                            quadraticTo(17f * scale, 5f * scale, 17f * scale, 9f * scale)
+                            quadraticTo(17f * scale, 11f * scale, 14f * scale, 13f * scale)
+                            quadraticTo(12f * scale, 14f * scale, 12f * scale, 16f * scale)
+                        }
+                        drawPath(
+                            path = questionMark,
+                            color = helpIconColor,
+                            style = Stroke(width = 2f * scale, cap = StrokeCap.Round),
+                        )
+                        drawCircle(
+                            color = helpIconColor,
+                            radius = 1.2f * scale,
+                            center = Offset(12f * scale, 19f * scale),
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
             Row(
                 modifier = Modifier
@@ -286,6 +328,10 @@ fun App() {
                         ) {
                             Text(text = "MSCZ Datei auswählen")
                         }
+                        Text(
+                            text = "oder eine .mscz-Datei hier ablegen",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         OutlinedButton(
                             onClick = {
                                 fileDestination = null
@@ -297,10 +343,6 @@ fun App() {
                         ) {
                             Text(text = "Auswahl zurücksetzen")
                         }
-                        Text(
-                            text = "oder eine .mscz-Datei hier ablegen",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
                     }
                     importError?.let { message ->
                         Spacer(modifier = Modifier.height(8.dp))
@@ -330,6 +372,10 @@ fun App() {
                         ) {
                             Text(text = "Audio Ordner auswählen")
                         }
+                        Text(
+                            text = "oder einen Audio-Ordner hier ablegen",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         OutlinedButton(
                             onClick = {
                                 audioFolderFiles = emptyList()
@@ -340,10 +386,6 @@ fun App() {
                         ) {
                             Text(text = "Auswahl zurücksetzen")
                         }
-                        Text(
-                            text = "oder einen Audio-Ordner hier ablegen",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
                     }
                     audioFolderError?.let { message ->
                         Spacer(modifier = Modifier.height(8.dp))
@@ -389,6 +431,10 @@ fun App() {
                         ) {
                             Text(text = "Dokumente Ordner auswählen")
                         }
+                        Text(
+                            text = "oder einen Dokumente-Ordner hier ablegen",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         OutlinedButton(
                             onClick = {
                                 documentFolderFiles = emptyList()
@@ -399,10 +445,6 @@ fun App() {
                         ) {
                             Text(text = "Auswahl zurücksetzen")
                         }
-                        Text(
-                            text = "oder einen Dokumente-Ordner hier ablegen",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
                     }
                     documentFolderError?.let { message ->
                         Spacer(modifier = Modifier.height(8.dp))
@@ -435,6 +477,61 @@ fun App() {
                 }
             }
 
+        }
+
+        if (isHelpDialogVisible) {
+            AlertDialog(
+                onDismissRequest = { isHelpDialogVisible = false },
+                title = { Text(text = "Anleitung") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 480.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Text(
+                            text = "1. MuseScore-Datei laden",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = "Wähle über „MSCZ Datei auswählen“ eine .mscz-Datei aus oder ziehe sie in das entsprechende Feld. Nach dem Laden werden Titel und Stückteile angezeigt.",
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "2. Audiodateien hinzufügen (optional)",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = "Wähle einen Audio-Ordner aus oder ziehe ihn in das Audio-Feld. Beim Laden der MSCZ-Datei erkennt die Anwendung EXPORT/_Audios oder EXPORT/_Audio automatisch, sofern einer dieser Ordner vorhanden ist.",
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "3. Dokumente hinzufügen (optional)",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = "Wähle einen Dokumente-Ordner aus oder ziehe ihn in das Dokumente-Feld. Der Ordner EXPORT wird beim Laden der MSCZ-Datei automatisch als Dokumente-Ordner verwendet, falls vorhanden.",
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "4. Auswahl prüfen und speichern",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = "Die angezeigten Audio- und Dokumentdateien lassen sich vor dem Speichern prüfen. Die jeweiligen „Auswahl zurücksetzen“-Schaltflächen setzen nur die Auswahl des zugehörigen Feldes zurück. Mit „Speichern“ wird eine .beatcoach-Datei neben der MSCZ-Datei erstellt; anschließend öffnet sich dieser Ordner.",
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Audio- und Dokumente-Ordner sind optional. Du kannst einen automatisch erkannten Ordner jederzeit manuell ersetzen.",
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { isHelpDialogVisible = false }) {
+                        Text(text = "Schließen")
+                    }
+                },
+            )
         }
     }
 }

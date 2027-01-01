@@ -9,7 +9,7 @@ fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,
         title = "musetobeat",
-        state = rememberWindowState(width = 1066.dp, height = 800.dp),
+        state = rememberWindowState(width = 1280.dp, height = 800.dp),
     ) {
         App()
     }

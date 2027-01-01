@@ -1,24 +1,24 @@
-This is a Kotlin Multiplatform project targeting Desktop (JVM).
+Muse to Beat wandelt eine MuseScore-Datei (`.mscz`) in eine BeatCoach-Datei (`.beatcoach`) um. Die Desktop-Anwendung kann Audiodateien und Dokumente aus ausgewählten Ordnern in das Ergebnis übernehmen.
 
-* [/composeApp](./composeApp/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-    - [commonMain](./composeApp/src/commonMain/kotlin) is for code that’s common for all targets.
-    - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-      For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-      the [iosMain](./composeApp/src/iosMain/kotlin) folder would be the right place for such calls.
-      Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./composeApp/src/jvmMain/kotlin)
-      folder is the appropriate location.
+### Anwendung verwenden
 
-### Build and Run Desktop (JVM) Application
+1. Starte die Anwendung wie unter [Desktop-Anwendung starten](#desktop-anwendung-starten) beschrieben.
+2. Lade eine `.mscz`-Datei über **MSCZ Datei auswählen** oder per Drag-and-drop in das erste Feld. Nach erfolgreichem Import zeigt die Anwendung den Titel und die Stückteile an.
+3. Optional: Wähle einen Audio-Ordner über **Audio Ordner auswählen** oder ziehe ihn in das Audio-Feld. Beim Laden der MSCZ-Datei erkennt die Anwendung `EXPORT/_Audios` oder `EXPORT/_Audio` automatisch, sofern einer dieser Ordner vorhanden ist.
+4. Optional: Wähle einen Dokumente-Ordner über **Dokumente Ordner auswählen** oder ziehe ihn in das Dokumente-Feld. Der Ordner `EXPORT` wird beim Import automatisch als Dokumente-Ordner verwendet, falls vorhanden.
+5. Prüfe die angezeigten Audio- und Dokumentdateien und klicke auf **Speichern**. Die `.beatcoach`-Datei wird im selben Ordner wie die MSCZ-Datei abgelegt; anschließend öffnet sich dieser Ordner.
 
-To build and run the development version of the desktop app, use the run configuration from the run widget
-in your IDE’s toolbar or run it directly from the terminal:
+Über **Auswahl zurücksetzen** kannst du die jeweilige Datei- oder Ordnerauswahl unabhängig von den anderen Feldern zurücksetzen. Automatisch erkannte Audio- und Dokumente-Ordner sind optional und lassen sich manuell ersetzen. Eine kurze Anleitung ist auch direkt in der Anwendung über die Fragezeichen-Schaltfläche oben rechts im Header erreichbar.
 
-- on macOS/Linux
+### Desktop-Anwendung starten
+
+Starte die Entwicklungs-Version über die Run-Konfiguration in deiner IDE oder direkt im Terminal:
+
+- macOS/Linux
   ```shell
   ./gradlew :composeApp:run
   ```
-- on Windows
+- Windows
   ```shell
   .\gradlew.bat :composeApp:run
   ```
